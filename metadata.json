@@ -1,0 +1,6 @@
+{
+  "name": "Mente Master",
+  "description": "Plataforma inteligente de estudos com disciplinas, módulos, aulas, Caderno Master, Biblioteca Inteligente e Tutor de IA nos modos Professor e Examinador.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
