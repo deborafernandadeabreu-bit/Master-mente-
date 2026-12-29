@@ -380,6 +380,27 @@ Trecho original: ${input.sourceText.slice(0, 12000)}`,
     if (!prompt || !explanation || seenPrompts.has(key)) continue;
     const difficulty = item.difficulty === 'easy' || item.difficulty === 'hard' ? item.difficulty : 'medium';
 
+    if (item.gameType === 'timeline') {
+      const events = (Array.isArray(item.timelineEvents) ? item.timelineEvents : [])
+        .map((event) => ({
+          year: String(event?.year ?? '').trim(),
+          label: String(event?.label ?? '').trim(),
+        }))
+        .filter((event) => event.year && event.label);
+      if (events.length >= 3 && new Set(events.map((event) => event.year)).size === events.length) {
+        normalized.push({
+          materialId,
+          gameType: 'timeline',
+          prompt,
+          timelineEvents: events,
+          correctAnswer: events.map((event) => event.year).join('|'),
+          explanation,
+          difficulty,
+        });
+      }
+      continue;
+    }
+
     if (item.gameType === 'quiz' || item.gameType === 'author') {
       const options = Array.from(new Set((Array.isArray(item.options) ? item.options : [])
         .filter((value): value is string => typeof value === 'string')
@@ -418,10 +439,11 @@ Trecho original: ${input.sourceText.slice(0, 12000)}`,
 
 export interface RotatedGameQuestion {
   materialId?: number | null;
-  gameType: 'quiz' | 'author' | 'matching' | 'essay' | 'challenge';
+  gameType: 'quiz' | 'author' | 'matching' | 'timeline' | 'essay' | 'challenge';
   prompt: string;
   options?: string[];
   matchingPairs?: Array<{ left: string; right: string }>;
+  timelineEvents?: Array<{ year: string; label: string }>;
   correctAnswer: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard';
@@ -487,7 +509,7 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
                 materialId: { type: 'integer' },
                 gameType: {
                   type: 'string',
-                  enum: ['quiz', 'author', 'matching', 'essay', 'challenge'],
+                  enum: ['quiz', 'author', 'matching', 'timeline', 'essay', 'challenge'],
                 },
                 prompt: { type: 'string' },
                 options: { type: 'array', items: { type: 'string' } },
@@ -500,6 +522,14 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
                       right: { type: 'string' },
                     },
                     required: ['left', 'right'],
+                  },
+                },
+                timelineEvents: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { year: { type: 'string' }, label: { type: 'string' } },
+                    required: ['year', 'label'],
                   },
                 },
                 correctAnswer: { type: 'string' },
