@@ -277,6 +277,8 @@ export interface GeneratedGameQuestion {
   gameType: 'quiz' | 'author' | 'matching' | 'timeline' | 'essay' | 'challenge';
   prompt: string;
   options?: string[];
+  matchingPairs?: Array<{ left: string; right: string }>;
+  timelineEvents?: Array<{ year: string; label: string }>;
   correctAnswer: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard';
@@ -291,9 +293,30 @@ export async function generateGameQuestionsWithAI(input: {
   const ai = getAiClient();
   const interaction = await ai.interactions.create({
     model: MODEL,
-    input: `Com base EXCLUSIVAMENTE no material abaixo, crie 4 questões gamificadas variadas para o Mente Master:\n- 2 questões "quiz" (com 4 alternativas curtas e distintas em options, sendo correctAnswer igual a uma delas)\n- 1 questão "essay" (pergunta discursiva direta com resposta esperada objetiva em correctAnswer)\n- 1 questão "challenge" (desafio prático curto e direto, fiel ao material)\n\nCritérios obrigatórios de redação:\n- Seja objetivo e claro em cada enunciado (1 a 2 frases curtas, uma única pergunta por vez).\n- Evite rodeios, textos longos, negativas duplas ou pegadinhas.\n- Mantenha alternativas paralelas e sem ambiguidade.\n- Escreva explicações diretas em até 2 frases.\n\nMaterial: "${input.title}"\nResumo: ${input.summary}\nConceitos: ${input.conceptsText}\nTrecho original: ${input.sourceText.slice(0, 12000)}`,
+    input: `Com base EXCLUSIVAMENTE no material abaixo, crie de 5 a 6 questões para o Mente Master, distribuídas assim:
+- 2 questões "quiz" com exatamente 4 alternativas curtas, distintas e uma resposta correta idêntica a uma alternativa.
+- 1 questão "matching" com exatamente 3 pares curtos, sem ambiguidade.
+- 1 questão "timeline" SOMENTE se o material apresentar pelo menos 3 datas, etapas ou acontecimentos que possam ser ordenados. Retorne timelineEvents em ordem cronológica correta, com year único por evento. Se não houver sequência cronológica suficiente, substitua por uma questão quiz.
+- 1 questão "essay" com resposta esperada objetiva.
+- 1 questão "challenge" com aplicação prática que possa ser respondida usando o material.
+- Use "author" no lugar de uma das questões quiz apenas se o material citar explicitamente um autor, pensador ou teórico e permitir uma pergunta inequívoca sobre ele.
+
+Critérios pedagógicos:
+- Uma única habilidade/solicitação por enunciado; frases curtas e vocabulário adequado ao conteúdo.
+- Varie a habilidade: recordar, compreender, relacionar, ordenar, explicar e aplicar.
+- Não use pegadinhas, negativas duplas, alternativas absurdas ou pistas gramaticais.
+- Em questões quiz/author, a resposta correta deve aparecer literalmente em options.
+- Em timeline, timelineEvents deve estar na ordem correta; correctAnswer deve ser a sequência dos campos year separados por "|".
+- Em matching, use exatamente 3 pares e correctAnswer "all_matched".
+- Explique brevemente por que a resposta está correta.
+- Não invente informações, datas, autores ou relações ausentes do material.
+
+Material: "${input.title}"
+Resumo: ${input.summary}
+Conceitos extraídos: ${input.conceptsText}
+Trecho original: ${input.sourceText.slice(0, 12000)}`,
     system_instruction:
-      'Você é um criador de desafios educacionais do Mente Master. Priorize sempre objetividade, concisão e clareza em cada pergunta, alternativa e explicação. Nunca invente fatos ou autores ausentes do material fornecido. Responda em português do Brasil.',
+      'Você é um especialista em neuroaprendizagem e avaliação educacional. Crie questões claras, fiéis ao material e com recuperação ativa, elaboração, associação e aplicação. Evite repetição entre questões do mesmo conjunto. Nunca complete lacunas com conhecimento externo. Responda em português do Brasil e somente no JSON solicitado.',
     store: false,
     response_format: {
       type: 'text',
@@ -306,9 +329,25 @@ export async function generateGameQuestionsWithAI(input: {
             items: {
               type: 'object',
               properties: {
-                gameType: { type: 'string', enum: ['quiz', 'essay', 'challenge'] },
+                gameType: { type: 'string', enum: ['quiz', 'author', 'matching', 'timeline', 'essay', 'challenge'] },
                 prompt: { type: 'string' },
                 options: { type: 'array', items: { type: 'string' } },
+                matchingPairs: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { left: { type: 'string' }, right: { type: 'string' } },
+                    required: ['left', 'right'],
+                  },
+                },
+                timelineEvents: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { year: { type: 'string' }, label: { type: 'string' } },
+                    required: ['year', 'label'],
+                  },
+                },
                 correctAnswer: { type: 'string' },
                 explanation: { type: 'string' },
                 difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
@@ -323,11 +362,58 @@ export async function generateGameQuestionsWithAI(input: {
   });
 
   const raw = interaction.output_text?.trim();
-  if (!raw) {
-    throw new Error('Não foi possível gerar perguntas para este material.');
+  if (!raw) throw new Error('Não foi possível gerar perguntas para este material.');
+
+  let parsed: { questions?: Array<Record<string, unknown>> };
+  try {
+    parsed = JSON.parse(raw) as { questions?: Array<Record<string, unknown>> };
+  } catch {
+    throw new Error('A IA retornou perguntas em formato inválido. Tente gerar novamente.');
   }
-  const parsed = JSON.parse(raw) as { questions?: GeneratedGameQuestion[] };
-  return Array.isArray(parsed.questions) ? parsed.questions : [];
+
+  const normalized: GeneratedGameQuestion[] = [];
+  const seenPrompts = new Set<string>();
+  for (const item of Array.isArray(parsed.questions) ? parsed.questions : []) {
+    const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : '';
+    const explanation = typeof item.explanation === 'string' ? item.explanation.trim() : '';
+    const key = prompt.toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ');
+    if (!prompt || !explanation || seenPrompts.has(key)) continue;
+    const difficulty = item.difficulty === 'easy' || item.difficulty === 'hard' ? item.difficulty : 'medium';
+
+    if (item.gameType === 'quiz' || item.gameType === 'author') {
+      const options = Array.from(new Set((Array.isArray(item.options) ? item.options : [])
+        .filter((value): value is string => typeof value === 'string')
+        .map((value) => value.trim()).filter(Boolean)));
+      const correctAnswer = typeof item.correctAnswer === 'string' ? item.correctAnswer.trim() : '';
+      if (options.length !== 4 || !correctAnswer || !options.includes(correctAnswer)) continue;
+      normalized.push({ gameType: item.gameType, prompt, options, correctAnswer, explanation, difficulty });
+    } else if (item.gameType === 'matching') {
+      const pairs = (Array.isArray(item.matchingPairs) ? item.matchingPairs : [])
+        .filter((pair): pair is { left: string; right: string } => Boolean(pair && typeof pair === 'object'))
+        .map((pair) => ({ left: String(pair.left ?? '').trim(), right: String(pair.right ?? '').trim() }))
+        .filter((pair) => pair.left && pair.right);
+      if (pairs.length !== 3 || new Set(pairs.map((pair) => pair.left)).size !== 3 ||
+          new Set(pairs.map((pair) => pair.right)).size !== 3) continue;
+      normalized.push({ gameType: 'matching', prompt, matchingPairs: pairs, correctAnswer: 'all_matched', explanation, difficulty });
+    } else if (item.gameType === 'timeline') {
+      const events = (Array.isArray(item.timelineEvents) ? item.timelineEvents : [])
+        .filter((event): event is { year: string; label: string } => Boolean(event && typeof event === 'object'))
+        .map((event) => ({ year: String(event.year ?? '').trim(), label: String(event.label ?? '').trim() }))
+        .filter((event) => event.year && event.label);
+      if (events.length < 3 || new Set(events.map((event) => event.year)).size !== events.length) continue;
+      normalized.push({ gameType: 'timeline', prompt, timelineEvents: events, correctAnswer: events.map((event) => event.year).join('|'), explanation, difficulty });
+    } else if (item.gameType === 'essay' || item.gameType === 'challenge') {
+      const correctAnswer = typeof item.correctAnswer === 'string' ? item.correctAnswer.trim() : '';
+      if (!correctAnswer) continue;
+      normalized.push({ gameType: item.gameType, prompt, correctAnswer, explanation, difficulty });
+    }
+    seenPrompts.add(key);
+  }
+
+  if (normalized.length < 4) {
+    throw new Error('A IA não gerou perguntas suficientes e válidas. Tente novamente ou revise o material enviado.');
+  }
+  return normalized;
 }
 
 export interface RotatedGameQuestion {
