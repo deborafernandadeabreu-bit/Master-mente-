@@ -111,6 +111,11 @@ export default function GamesView({
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingSubmission, setPendingSubmission] = useState<{
+    isCorrect: boolean;
+    userAnswer: string;
+    feedback?: string;
+  } | null>(null);
   const submittingRef = useRef(false);
 
   // Cada rodada recebe uma ordem aleatória, sem alterar a lista original do dashboard.
@@ -175,13 +180,21 @@ export default function GamesView({
     submittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
+    const submission = {
+      questionId: currentQuestion.id,
+      userAnswer,
+      isCorrect,
+      feedback: customFeedback ?? currentQuestion.explanation,
+    };
+    setPendingSubmission({ isCorrect, userAnswer, feedback: submission.feedback });
     try {
-      await onSubmitAnswer({
+      await onSubmitAnswer(submission);
         questionId: currentQuestion.id,
         userAnswer,
         isCorrect,
         feedback: customFeedback ?? currentQuestion.explanation,
       });
+      setPendingSubmission(null);
       setResult({
         isCorrect,
         message: customFeedback ?? currentQuestion.explanation,
@@ -615,7 +628,17 @@ export default function GamesView({
             {submitError && !result && (
               <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-3 text-sm text-rose-200">
                 <p>{submitError}</p>
-                <p className="mt-1 text-xs text-rose-300">Sua resposta ainda não foi registrada. Você pode tentar salvar novamente.</p>
+                <p className="mt-1 text-xs text-rose-300">O servidor não confirmou o registro desta resposta.</p>
+                {pendingSubmission && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void finishRound(pendingSubmission.isCorrect, pendingSubmission.userAnswer, pendingSubmission.feedback)}
+                    className="mt-3 min-h-[38px] rounded-lg bg-rose-200 px-4 text-xs font-semibold text-rose-950 disabled:opacity-50"
+                  >
+                    {submitting ? 'Salvando...' : 'Tentar salvar resposta novamente'}
+                  </button>
+                )}
               </div>
             )}
 
