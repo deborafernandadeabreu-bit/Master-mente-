@@ -376,7 +376,7 @@ Trecho original: ${input.sourceText.slice(0, 12000)}`,
   for (const item of Array.isArray(parsed.questions) ? parsed.questions : []) {
     const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : '';
     const explanation = typeof item.explanation === 'string' ? item.explanation.trim() : '';
-    const key = prompt.toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ');
+    const key = prompt.toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ');
     if (!prompt || !explanation || seenPrompts.has(key)) continue;
     const difficulty = item.difficulty === 'easy' || item.difficulty === 'hard' ? item.difficulty : 'medium';
 
@@ -559,7 +559,7 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
         ? item.difficulty
         : 'medium';
 
-    const promptKey = prompt.toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ');
+    const promptKey = prompt.toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ');
     if (!prompt || !explanation || seenPrompts.has(promptKey)) continue;
     seenPrompts.add(promptKey);
 
