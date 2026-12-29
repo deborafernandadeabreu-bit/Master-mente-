@@ -685,7 +685,7 @@ async function startServer() {
           conceptsText: m.extractedConcepts,
           sourceText: m.sourceText ?? '',
         })),
-        previousPrompts: mode === 'source_sync' ? [] : ctx.previousPrompts,
+        previousPrompts: ctx.previousPrompts,
       });
 
       if (generated.length === 0) {
