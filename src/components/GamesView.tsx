@@ -132,13 +132,8 @@ export default function GamesView({
     setResult(null);
 
     if (currentQuestion?.gameType === 'timeline' && currentQuestion.timelineEvents) {
-      // Shuffle deterministically so it's playable
-      const copy = [...currentQuestion.timelineEvents];
-      if (copy.length > 1) {
-        const first = copy.shift()!;
-        copy.push(first);
-      }
-      setTimelineOrder(copy);
+      // A ordem inicial muda a cada partida para que a atividade não fique decorada.
+      setTimelineOrder(shuffleItems(currentQuestion.timelineEvents));
     } else {
       setTimelineOrder([]);
     }
