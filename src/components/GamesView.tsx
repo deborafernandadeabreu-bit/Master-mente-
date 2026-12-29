@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,6 +15,14 @@ function shuffleItems<T>(items: T[]): T[] {
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+function shuffleDifferent<T>(items: T[]): T[] {
+  const shuffled = shuffleItems(items);
+  if (shuffled.length > 1 && shuffled.every((item, index) => item === items[index])) {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
   }
   return shuffled;
 }
@@ -102,6 +110,8 @@ export default function GamesView({
     points: number;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
 
   // Cada rodada recebe uma ordem aleatória, sem alterar a lista original do dashboard.
   const filtered = useMemo(() => {
@@ -135,11 +145,12 @@ export default function GamesView({
     setSelectedLeft(null);
     setMatchedMap({});
     setMatchingError(null);
+    setSubmitError(null);
     setResult(null);
 
     if (currentQuestion?.gameType === 'timeline' && currentQuestion.timelineEvents) {
       // A ordem inicial muda a cada partida para que a atividade não fique decorada.
-      setTimelineOrder(shuffleItems(currentQuestion.timelineEvents));
+      setTimelineOrder(shuffleDifferent(currentQuestion.timelineEvents));
     } else {
       setTimelineOrder([]);
     }
@@ -160,8 +171,10 @@ export default function GamesView({
     userAnswer: string,
     customFeedback?: string,
   ) => {
-    if (!currentQuestion || submitting || result) return;
+    if (!currentQuestion || submittingRef.current || result) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       await onSubmitAnswer({
         questionId: currentQuestion.id,
@@ -174,7 +187,10 @@ export default function GamesView({
         message: customFeedback ?? currentQuestion.explanation,
         points: isCorrect ? currentQuestion.points : 5,
       });
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Não foi possível salvar sua resposta. Tente novamente.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -434,7 +450,7 @@ export default function GamesView({
                       <button
                         key={pair.left}
                         type="button"
-                        disabled={isMatched || Boolean(result)}
+                        disabled={isMatched || Boolean(result) || submitting}
                         onClick={() => setSelectedLeft(pair.left)}
                         className={`w-full text-left rounded-xl p-3.5 border text-sm transition-colors ${
                           isMatched
@@ -458,7 +474,7 @@ export default function GamesView({
                       <button
                         key={rightVal}
                         type="button"
-                        disabled={isUsed || !selectedLeft || Boolean(result)}
+                        disabled={isUsed || !selectedLeft || Boolean(result) || submitting}
                         onClick={() => handleRightClick(rightVal)}
                         className={`w-full text-left rounded-xl p-3.5 border text-sm transition-colors ${
                           isUsed
@@ -546,7 +562,7 @@ export default function GamesView({
                   value={essayText}
                   onChange={(e) => setEssayText(e.target.value)}
                   rows={5}
-                  disabled={Boolean(result)}
+                  disabled={Boolean(result) || submitting}
                   placeholder="Redija sua resposta com clareza antes de comparar com o gabarito esperado..."
                   className="w-full rounded-xl bg-[#080f1f] border border-slate-800 p-4 text-sm text-white placeholder:text-slate-500 focus:border-[#a78bfa] focus:outline-none"
                 />
@@ -593,6 +609,13 @@ export default function GamesView({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {submitError && !result && (
+              <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-3 text-sm text-rose-200">
+                <p>{submitError}</p>
+                <p className="mt-1 text-xs text-rose-300">Sua resposta ainda não foi registrada. Você pode tentar salvar novamente.</p>
               </div>
             )}
 
