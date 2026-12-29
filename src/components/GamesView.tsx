@@ -75,6 +75,8 @@ export default function GamesView({
 }: GamesViewProps) {
   const [filterType, setFilterType] = useState<GameType | 'all'>(initialGameType);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [roundKey, setRoundKey] = useState(0);
+  const [previousQuestionId, setPreviousQuestionId] = useState<number | null>(null);
 
   useEffect(() => {
     setFilterType(initialGameType);
@@ -106,8 +108,12 @@ export default function GamesView({
     const pool = filterType === 'all'
       ? questions
       : questions.filter((q) => q.gameType === filterType);
-    return shuffleItems(pool);
-  }, [questions, filterType]);
+    const shuffled = shuffleItems(pool);
+    if (shuffled.length > 1 && shuffled[0].id === previousQuestionId) {
+      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+    }
+    return shuffled;
+  }, [questions, filterType, roundKey, previousQuestionId]);
 
   const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
   const currentQuestion = filtered[safeIndex] ?? null;
@@ -202,7 +208,13 @@ export default function GamesView({
 
   const handleNext = () => {
     if (filtered.length === 0) return;
-    setActiveIndex((i) => (i + 1) % filtered.length);
+    if (activeIndex >= filtered.length - 1) {
+      setPreviousQuestionId(currentQuestion?.id ?? null);
+      setRoundKey((key) => key + 1);
+      setActiveIndex(0);
+      return;
+    }
+    setActiveIndex((i) => i + 1);
   };
 
   return (
