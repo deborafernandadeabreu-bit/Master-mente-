@@ -724,6 +724,7 @@ async function startServer() {
           prompt: item.prompt,
           options: item.options,
           matchingPairs: item.matchingPairs,
+          timelineEvents: item.timelineEvents,
           correctAnswer: item.correctAnswer,
           explanation: item.explanation,
           difficulty: item.difficulty,
