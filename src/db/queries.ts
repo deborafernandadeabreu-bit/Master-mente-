@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   achievements,
@@ -352,10 +352,18 @@ export async function getDashboardData(userId: number) {
         .from(concepts)
         .where(eq(concepts.userId, userId))
         .orderBy(asc(concepts.masteryScore), desc(concepts.updatedAt)),
+      // A Arena só recebe questões vinculadas a materiais reais enviados pelo próprio usuário.
+      // Exemplos, questões soltas/legadas e conteúdo compartilhado sem fonte pessoal ficam fora.
       db
         .select()
         .from(questions)
-        .where(or(eq(questions.userId, userId), eq(questions.isShared, true)))
+        .where(
+          and(
+            eq(questions.userId, userId),
+            eq(questions.isExample, false),
+            isNotNull(questions.materialId),
+          ),
+        )
         .orderBy(desc(questions.createdAt)),
       db
         .select()
@@ -1266,7 +1274,7 @@ export async function getQuestionRotationContext(
           .from(materials)
           .where(
             and(
-              or(eq(materials.userId, userId), eq(materials.isShared, true)),
+              eq(materials.userId, userId),
               eq(materials.isExample, false),
             ),
           )
