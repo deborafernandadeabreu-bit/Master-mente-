@@ -598,10 +598,17 @@ export default function App() {
       error?: string;
     };
     if (!res.ok) {
-      notify(json.error || 'Erro ao registrar resposta.', 'error');
-      return;
+      const message = json.error || 'Erro ao registrar resposta.';
+      notify(message, 'error');
+      throw new Error(message);
     }
-    await loadDashboard();
+    // A resposta já foi salva no servidor. Falha ao atualizar o painel não pode
+    // transformar um envio concluído em erro nem induzir o aluno a pontuar duas vezes.
+    try {
+      await loadDashboard();
+    } catch {
+      notify('Resposta salva. Não foi possível atualizar o painel agora; os dados serão recarregados depois.', 'error');
+    }
     void triggerQuestionRotation(json.newAchievements);
   };
 
