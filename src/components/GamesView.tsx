@@ -10,6 +10,15 @@ import {
 } from 'lucide-react';
 import type { GameType, QuestionItem } from '../types';
 
+function shuffleItems<T>(items: T[]): T[] {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
 export interface QuestionRotationNotice {
   active: boolean;
   achievementTitle: string | null;
@@ -66,6 +75,8 @@ export default function GamesView({
 }: GamesViewProps) {
   const [filterType, setFilterType] = useState<GameType | 'all'>(initialGameType);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [roundKey, setRoundKey] = useState(0);
+  const [previousQuestionId, setPreviousQuestionId] = useState<number | null>(null);
 
   useEffect(() => {
     setFilterType(initialGameType);
@@ -79,6 +90,7 @@ export default function GamesView({
   // Matching state
   const [selectedLeft, setSelectedLeft] = useState<string | null>(null);
   const [matchedMap, setMatchedMap] = useState<Record<string, string>>({});
+  const [matchingError, setMatchingError] = useState<string | null>(null);
 
   // Timeline state
   const [timelineOrder, setTimelineOrder] = useState<Array<{ year: string; label: string }>>([]);
@@ -91,10 +103,17 @@ export default function GamesView({
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Cada rodada recebe uma ordem aleatória, sem alterar a lista original do dashboard.
   const filtered = useMemo(() => {
-    if (filterType === 'all') return questions;
-    return questions.filter((q) => q.gameType === filterType);
-  }, [questions, filterType]);
+    const pool = filterType === 'all'
+      ? questions
+      : questions.filter((q) => q.gameType === filterType);
+    const shuffled = shuffleItems(pool);
+    if (shuffled.length > 1 && shuffled[0].id === previousQuestionId) {
+      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+    }
+    return shuffled;
+  }, [questions, filterType, roundKey, previousQuestionId]);
 
   const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
   const currentQuestion = filtered[safeIndex] ?? null;
@@ -115,16 +134,12 @@ export default function GamesView({
     setShowModelAnswer(false);
     setSelectedLeft(null);
     setMatchedMap({});
+    setMatchingError(null);
     setResult(null);
 
     if (currentQuestion?.gameType === 'timeline' && currentQuestion.timelineEvents) {
-      // Shuffle deterministically so it's playable
-      const copy = [...currentQuestion.timelineEvents];
-      if (copy.length > 1) {
-        const first = copy.shift()!;
-        copy.push(first);
-      }
-      setTimelineOrder(copy);
+      // A ordem inicial muda a cada partida para que a atividade não fique decorada.
+      setTimelineOrder(shuffleItems(currentQuestion.timelineEvents));
     } else {
       setTimelineOrder([]);
     }
@@ -132,8 +147,12 @@ export default function GamesView({
 
   const shuffledRightOptions = useMemo(() => {
     if (!currentQuestion?.matchingPairs) return [];
-    const rights = currentQuestion.matchingPairs.map((p) => p.right);
-    return [...rights].reverse();
+    return shuffleItems(currentQuestion.matchingPairs.map((p) => p.right));
+  }, [currentQuestion?.id]);
+
+  const shuffledOptions = useMemo(() => {
+    if (!currentQuestion?.options) return [];
+    return shuffleItems(currentQuestion.options);
   }, [currentQuestion?.id]);
 
   const finishRound = async (
@@ -141,7 +160,7 @@ export default function GamesView({
     userAnswer: string,
     customFeedback?: string,
   ) => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || submitting || result) return;
     setSubmitting(true);
     try {
       await onSubmitAnswer({
@@ -170,28 +189,32 @@ export default function GamesView({
   };
 
   const handleRightClick = (rightVal: string) => {
-    if (!selectedLeft || !currentQuestion?.matchingPairs) return;
+    if (!selectedLeft || !currentQuestion?.matchingPairs || submitting || result) return;
     const pair = currentQuestion.matchingPairs.find((p) => p.left === selectedLeft);
     if (pair && pair.right === rightVal) {
       const next = { ...matchedMap, [selectedLeft]: rightVal };
       setMatchedMap(next);
       setSelectedLeft(null);
+      setMatchingError(null);
       if (Object.keys(next).length === currentQuestion.matchingPairs.length) {
         void finishRound(true, 'Todas as associações corretas');
       }
     } else {
+      // Erros na Associação são feedback de aprendizagem, não encerram nem pontuam a questão.
+      setMatchingError(`Ainda não é essa. Tente outra definição para "${selectedLeft}".`);
       setSelectedLeft(null);
-      void finishRound(
-        false,
-        `${selectedLeft} ≠ ${rightVal}`,
-        `A associação correta para "${selectedLeft}" é "${pair?.right ?? ''}".`,
-      );
     }
   };
 
   const handleNext = () => {
     if (filtered.length === 0) return;
-    setActiveIndex((i) => (i + 1) % filtered.length);
+    if (activeIndex >= filtered.length - 1) {
+      setPreviousQuestionId(currentQuestion?.id ?? null);
+      setRoundKey((key) => key + 1);
+      setActiveIndex(0);
+      return;
+    }
+    setActiveIndex((i) => i + 1);
   };
 
   return (
@@ -362,7 +385,7 @@ export default function GamesView({
             {(currentQuestion.gameType === 'quiz' ||
               currentQuestion.gameType === 'author') && (
               <div className="space-y-3">
-                {currentQuestion.options.map((opt) => {
+                {shuffledOptions.map((opt) => {
                   const chosen = selectedOption === opt;
                   return (
                     <button
@@ -450,6 +473,11 @@ export default function GamesView({
                     );
                   })}
                 </div>
+                {matchingError && !result && (
+                  <p role="status" className="sm:col-span-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">
+                    {matchingError} A pontuação só é registrada quando todas estiverem corretas.
+                  </p>
+                )}
               </div>
             )}
 
