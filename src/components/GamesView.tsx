@@ -118,17 +118,24 @@ export default function GamesView({
   } | null>(null);
   const submittingRef = useRef(false);
 
-  // Cada rodada recebe uma ordem aleatória, sem alterar a lista original do dashboard.
-  const filtered = useMemo(() => {
+  // Sorteia apenas quando a composição da lista muda. Atualizações de XP/respostas
+  // podem trazer novos objetos do dashboard, mas não devem trocar a questão em tela.
+  const questionIdSignature = questions.map((question) => question.id).join('|');
+  const shuffledQuestionIds = useMemo(() => {
     const pool = filterType === 'all'
       ? questions
-      : questions.filter((q) => q.gameType === filterType);
-    const shuffled = shuffleItems(pool);
-    if (shuffled.length > 1 && shuffled[0].id === previousQuestionId) {
-      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+      : questions.filter((question) => question.gameType === filterType);
+    const ids = shuffleItems(pool.map((question) => question.id));
+    if (ids.length > 1 && ids[0] === previousQuestionId) {
+      [ids[0], ids[1]] = [ids[1], ids[0]];
     }
-    return shuffled;
-  }, [questions, filterType, roundKey, previousQuestionId]);
+    return ids;
+  }, [questionIdSignature, filterType, roundKey, previousQuestionId]);
+
+  // Sempre usa os dados mais recentes, mantendo a ordem estável por ID.
+  const filtered = shuffledQuestionIds
+    .map((id) => questions.find((question) => question.id === id))
+    .filter((question): question is QuestionItem => Boolean(question));
 
   const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
   const currentQuestion = filtered[safeIndex] ?? null;
