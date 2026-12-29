@@ -561,6 +561,7 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
 
     const promptKey = prompt.toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ');
     if (!prompt || !explanation || seenPrompts.has(promptKey)) continue;
+    seenPrompts.add(promptKey);
 
     if (item.gameType === 'matching') {
       const pairs = (Array.isArray(item.matchingPairs) ? item.matchingPairs : [])
