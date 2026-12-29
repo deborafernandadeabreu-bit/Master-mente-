@@ -380,27 +380,6 @@ Trecho original: ${input.sourceText.slice(0, 12000)}`,
     if (!prompt || !explanation || seenPrompts.has(key)) continue;
     const difficulty = item.difficulty === 'easy' || item.difficulty === 'hard' ? item.difficulty : 'medium';
 
-    if (item.gameType === 'timeline') {
-      const events = (Array.isArray(item.timelineEvents) ? item.timelineEvents : [])
-        .map((event) => ({
-          year: String(event?.year ?? '').trim(),
-          label: String(event?.label ?? '').trim(),
-        }))
-        .filter((event) => event.year && event.label);
-      if (events.length >= 3 && new Set(events.map((event) => event.year)).size === events.length) {
-        normalized.push({
-          materialId,
-          gameType: 'timeline',
-          prompt,
-          timelineEvents: events,
-          correctAnswer: events.map((event) => event.year).join('|'),
-          explanation,
-          difficulty,
-        });
-      }
-      continue;
-    }
-
     if (item.gameType === 'quiz' || item.gameType === 'author') {
       const options = Array.from(new Set((Array.isArray(item.options) ? item.options : [])
         .filter((value): value is string => typeof value === 'string')
