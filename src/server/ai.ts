@@ -535,12 +535,18 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
     throw new Error('Não foi possível renovar as perguntas com base no material.');
   }
 
-  const parsed = JSON.parse(raw) as { questions?: RotatedGameQuestion[] };
+  let parsed: { questions?: RotatedGameQuestion[] };
+  try {
+    parsed = JSON.parse(raw) as { questions?: RotatedGameQuestion[] };
+  } catch {
+    throw new Error('A IA retornou perguntas em formato inválido. Tente renovar novamente.');
+  }
   const items = Array.isArray(parsed.questions) ? parsed.questions : [];
   const validMaterialIds = new Set(input.materials.map((m) => m.id));
   const fallbackMaterialId = input.materials[0]?.id ?? null;
 
   const normalized: RotatedGameQuestion[] = [];
+  const seenPrompts = new Set<string>();
   for (const item of items) {
     const prompt = String(item.prompt ?? '').trim();
     const explanation = String(item.explanation ?? '').trim();
@@ -553,7 +559,8 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
         ? item.difficulty
         : 'medium';
 
-    if (!prompt) continue;
+    const promptKey = prompt.toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ');
+    if (!prompt || !explanation || seenPrompts.has(promptKey)) continue;
 
     if (item.gameType === 'matching') {
       const pairs = (Array.isArray(item.matchingPairs) ? item.matchingPairs : [])
@@ -562,12 +569,13 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
           right: String(p?.right ?? '').trim(),
         }))
         .filter((p) => p.left && p.right);
-      if (pairs.length >= 2) {
+      if (pairs.length === 3 && new Set(pairs.map((pair) => pair.left)).size === 3 &&
+          new Set(pairs.map((pair) => pair.right)).size === 3) {
         normalized.push({
           materialId,
           gameType: 'matching',
           prompt,
-          matchingPairs: pairs.slice(0, 4),
+          matchingPairs: pairs,
           correctAnswer: 'all_matched',
           explanation,
           difficulty,
@@ -603,11 +611,7 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
         .filter(Boolean);
       const uniqueOpts = Array.from(new Set(opts));
       let correct = String(item.correctAnswer ?? '').trim();
-      if (uniqueOpts.length < 2) continue;
-      if (!uniqueOpts.includes(correct)) {
-        uniqueOpts[0] = correct || uniqueOpts[0];
-        correct = uniqueOpts[0];
-      }
+      if (uniqueOpts.length !== 4 || !correct || !uniqueOpts.includes(correct)) continue;
       normalized.push({
         materialId,
         gameType: item.gameType,
@@ -631,8 +635,12 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
       explanation,
       difficulty,
     });
+    seenPrompts.add(promptKey);
   }
 
+  if (normalized.length < 4) {
+    throw new Error('A IA não gerou perguntas novas e válidas suficientes. Revise o material ou tente novamente.');
+  }
   return normalized;
 }
 
