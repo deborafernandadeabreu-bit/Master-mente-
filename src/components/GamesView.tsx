@@ -190,11 +190,6 @@ export default function GamesView({
     setPendingSubmission({ isCorrect, userAnswer, feedback: submission.feedback });
     try {
       await onSubmitAnswer(submission);
-        questionId: currentQuestion.id,
-        userAnswer,
-        isCorrect,
-        feedback: customFeedback ?? currentQuestion.explanation,
-      });
       setPendingSubmission(null);
       setResult({
         isCorrect,
