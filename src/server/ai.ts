@@ -401,6 +401,27 @@ Trecho original: ${input.sourceText.slice(0, 12000)}`,
       continue;
     }
 
+    if (item.gameType === 'timeline') {
+      const events = (Array.isArray(item.timelineEvents) ? item.timelineEvents : [])
+        .map((event) => ({
+          year: String(event?.year ?? '').trim(),
+          label: String(event?.label ?? '').trim(),
+        }))
+        .filter((event) => event.year && event.label);
+      if (events.length >= 3 && new Set(events.map((event) => event.year)).size === events.length) {
+        normalized.push({
+          materialId,
+          gameType: 'timeline',
+          prompt,
+          timelineEvents: events,
+          correctAnswer: events.map((event) => event.year).join('|'),
+          explanation,
+          difficulty,
+        });
+      }
+      continue;
+    }
+
     if (item.gameType === 'quiz' || item.gameType === 'author') {
       const options = Array.from(new Set((Array.isArray(item.options) ? item.options : [])
         .filter((value): value is string => typeof value === 'string')
@@ -491,7 +512,7 @@ export async function rotateQuestionsOnAchievementWithAI(input: {
 
   const interaction = await ai.interactions.create({
     model: MODEL,
-    input: `O estudante acabou de desbloquear a conquista "${input.achievementTitle}" (conquista nº ${input.achievementCount}).\nCrie um CONJUNTO TOTALMENTE NOVO de 6 questões gamificadas baseando-se EXCLUSIVAMENTE nos materiais fornecidos abaixo.\n\nDistribuição desejada:\n- 2 questões "quiz" (com 4 alternativas curtas e distintas em options; correctAnswer deve ser EXATAMENTE igual a uma das alternativas de options)\n- 1 questão "author" (SOMENTE se houver autores, pensadores ou teóricos explicitamente citados no material; caso contrário, gere mais uma questão "quiz" com 4 alternativas)\n- 1 questão "matching" (com exatamente 3 pares curtos e diretos em matchingPairs; defina correctAnswer como "all_matched")\n- 1 questão "essay" (pergunta discursiva objetiva com resposta esperada concisa em correctAnswer)\n- 1 questão "challenge" (desafio prático curto de aplicação fiel ao material, com resposta-modelo direta em correctAnswer)\n\nCritérios obrigatórios de objetividade e clareza:\n- Cada pergunta deve ter 1 a 2 frases curtas e fazer apenas UMA solicitação clara.\n- Elimine rodeios, introduções longas, termos vagos, duplas negações ou pegadinhas.\n- Alternativas curtas, objetivas e bem distintas entre si (evite "todas as anteriores" ou "nenhuma das anteriores").\n- Explicações e respostas-modelo diretas ao ponto (máximo de 2 frases).\n\nDificuldade alvo: ${targetDifficulty}.\nInclua o materialId correspondente ao material de origem de cada questão.\n${avoidBlock}\n${materialsBlock}`,
+    input: `O estudante acabou de desbloquear a conquista "${input.achievementTitle}" (conquista nº ${input.achievementCount}).\nCrie um CONJUNTO TOTALMENTE NOVO de 6 questões gamificadas baseando-se EXCLUSIVAMENTE nos materiais fornecidos abaixo.\n\nDistribuição desejada:\n- 2 questões "quiz" (com 4 alternativas curtas e distintas em options; correctAnswer deve ser EXATAMENTE igual a uma das alternativas de options)\n- 1 questão "author" (SOMENTE se houver autores, pensadores ou teóricos explicitamente citados no material; caso contrário, gere mais uma questão "quiz" com 4 alternativas)\n- 1 questão "matching" (com exatamente 3 pares curtos e diretos em matchingPairs; defina correctAnswer como "all_matched")\n- 1 questão "timeline" somente se houver pelo menos 3 datas/etapas em sequência; inclua timelineEvents em ordem correta e correctAnswer como os campos year separados por "|". Se não houver sequência suficiente, substitua por uma questão quiz.\n- 1 questão "essay" (pergunta discursiva objetiva com resposta esperada concisa em correctAnswer)\n- 1 questão "challenge" (desafio prático curto de aplicação fiel ao material, com resposta-modelo direta em correctAnswer)\n\nCritérios obrigatórios de objetividade e clareza:\n- Cada pergunta deve ter 1 a 2 frases curtas e fazer apenas UMA solicitação clara.\n- Elimine rodeios, introduções longas, termos vagos, duplas negações ou pegadinhas.\n- Alternativas curtas, objetivas e bem distintas entre si (evite "todas as anteriores" ou "nenhuma das anteriores").\n- Explicações e respostas-modelo diretas ao ponto (máximo de 2 frases).\n\nDificuldade alvo: ${targetDifficulty}.\nInclua o materialId correspondente ao material de origem de cada questão.\n${avoidBlock}\n${materialsBlock}`,
     system_instruction:
       'Você é o criador pedagógico do Mente Master. Priorize rigorosamente objetividade, simplicidade vocabular e clareza em todas as perguntas, alternativas e explicações, sem sacrificar a precisão. Gere perguntas inéditas e estritamente fiéis ao material enviado; é proibido inventar fatos, datas, autores ou conceitos ausentes do texto fornecido. Responda apenas em português do Brasil no JSON solicitado.',
     store: false,
