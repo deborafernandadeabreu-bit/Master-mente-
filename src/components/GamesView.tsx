@@ -151,6 +151,7 @@ export default function GamesView({
     setMatchedMap({});
     setMatchingError(null);
     setSubmitError(null);
+    setPendingSubmission(null);
     setResult(null);
 
     if (currentQuestion?.gameType === 'timeline' && currentQuestion.timelineEvents) {
