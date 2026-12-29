@@ -685,7 +685,7 @@ async function startServer() {
           conceptsText: m.extractedConcepts,
           sourceText: m.sourceText ?? '',
         })),
-        previousPrompts: mode === 'source_sync' ? [] : ctx.previousPrompts,
+        previousPrompts: ctx.previousPrompts,
       });
 
       if (generated.length === 0) {
@@ -724,6 +724,7 @@ async function startServer() {
           prompt: item.prompt,
           options: item.options,
           matchingPairs: item.matchingPairs,
+          timelineEvents: item.timelineEvents,
           correctAnswer: item.correctAnswer,
           explanation: item.explanation,
           difficulty: item.difficulty,

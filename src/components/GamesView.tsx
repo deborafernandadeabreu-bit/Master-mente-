@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -15,6 +15,14 @@ function shuffleItems<T>(items: T[]): T[] {
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+function shuffleDifferent<T>(items: T[]): T[] {
+  const shuffled = shuffleItems(items);
+  if (shuffled.length > 1 && shuffled.every((item, index) => item === items[index])) {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
   }
   return shuffled;
 }
@@ -102,18 +110,32 @@ export default function GamesView({
     points: number;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingSubmission, setPendingSubmission] = useState<{
+    isCorrect: boolean;
+    userAnswer: string;
+    feedback?: string;
+  } | null>(null);
+  const submittingRef = useRef(false);
 
-  // Cada rodada recebe uma ordem aleatória, sem alterar a lista original do dashboard.
-  const filtered = useMemo(() => {
+  // Sorteia apenas quando a composição da lista muda. Atualizações de XP/respostas
+  // podem trazer novos objetos do dashboard, mas não devem trocar a questão em tela.
+  const questionIdSignature = questions.map((question) => question.id).join('|');
+  const shuffledQuestionIds = useMemo(() => {
     const pool = filterType === 'all'
       ? questions
-      : questions.filter((q) => q.gameType === filterType);
-    const shuffled = shuffleItems(pool);
-    if (shuffled.length > 1 && shuffled[0].id === previousQuestionId) {
-      [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+      : questions.filter((question) => question.gameType === filterType);
+    const ids = shuffleItems(pool.map((question) => question.id));
+    if (ids.length > 1 && ids[0] === previousQuestionId) {
+      [ids[0], ids[1]] = [ids[1], ids[0]];
     }
-    return shuffled;
-  }, [questions, filterType, roundKey, previousQuestionId]);
+    return ids;
+  }, [questionIdSignature, filterType, roundKey, previousQuestionId]);
+
+  // Sempre usa os dados mais recentes, mantendo a ordem estável por ID.
+  const filtered = shuffledQuestionIds
+    .map((id) => questions.find((question) => question.id === id))
+    .filter((question): question is QuestionItem => Boolean(question));
 
   const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
   const currentQuestion = filtered[safeIndex] ?? null;
@@ -135,11 +157,13 @@ export default function GamesView({
     setSelectedLeft(null);
     setMatchedMap({});
     setMatchingError(null);
+    setSubmitError(null);
+    setPendingSubmission(null);
     setResult(null);
 
     if (currentQuestion?.gameType === 'timeline' && currentQuestion.timelineEvents) {
       // A ordem inicial muda a cada partida para que a atividade não fique decorada.
-      setTimelineOrder(shuffleItems(currentQuestion.timelineEvents));
+      setTimelineOrder(shuffleDifferent(currentQuestion.timelineEvents));
     } else {
       setTimelineOrder([]);
     }
@@ -160,21 +184,29 @@ export default function GamesView({
     userAnswer: string,
     customFeedback?: string,
   ) => {
-    if (!currentQuestion || submitting || result) return;
+    if (!currentQuestion || submittingRef.current || result) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError(null);
+    const submission = {
+      questionId: currentQuestion.id,
+      userAnswer,
+      isCorrect,
+      feedback: customFeedback ?? currentQuestion.explanation,
+    };
+    setPendingSubmission({ isCorrect, userAnswer, feedback: submission.feedback });
     try {
-      await onSubmitAnswer({
-        questionId: currentQuestion.id,
-        userAnswer,
-        isCorrect,
-        feedback: customFeedback ?? currentQuestion.explanation,
-      });
+      await onSubmitAnswer(submission);
+      setPendingSubmission(null);
       setResult({
         isCorrect,
         message: customFeedback ?? currentQuestion.explanation,
         points: isCorrect ? currentQuestion.points : 5,
       });
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : 'Não foi possível salvar sua resposta. Tente novamente.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -434,7 +466,7 @@ export default function GamesView({
                       <button
                         key={pair.left}
                         type="button"
-                        disabled={isMatched || Boolean(result)}
+                        disabled={isMatched || Boolean(result) || submitting}
                         onClick={() => setSelectedLeft(pair.left)}
                         className={`w-full text-left rounded-xl p-3.5 border text-sm transition-colors ${
                           isMatched
@@ -458,7 +490,7 @@ export default function GamesView({
                       <button
                         key={rightVal}
                         type="button"
-                        disabled={isUsed || !selectedLeft || Boolean(result)}
+                        disabled={isUsed || !selectedLeft || Boolean(result) || submitting}
                         onClick={() => handleRightClick(rightVal)}
                         className={`w-full text-left rounded-xl p-3.5 border text-sm transition-colors ${
                           isUsed
@@ -546,7 +578,7 @@ export default function GamesView({
                   value={essayText}
                   onChange={(e) => setEssayText(e.target.value)}
                   rows={5}
-                  disabled={Boolean(result)}
+                  disabled={Boolean(result) || submitting}
                   placeholder="Redija sua resposta com clareza antes de comparar com o gabarito esperado..."
                   className="w-full rounded-xl bg-[#080f1f] border border-slate-800 p-4 text-sm text-white placeholder:text-slate-500 focus:border-[#a78bfa] focus:outline-none"
                 />
@@ -592,6 +624,23 @@ export default function GamesView({
                       </button>
                     </div>
                   </div>
+                )}
+              </div>
+            )}
+
+            {submitError && !result && (
+              <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-3 text-sm text-rose-200">
+                <p>{submitError}</p>
+                <p className="mt-1 text-xs text-rose-300">O servidor não confirmou o registro desta resposta.</p>
+                {pendingSubmission && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void finishRound(pendingSubmission.isCorrect, pendingSubmission.userAnswer, pendingSubmission.feedback)}
+                    className="mt-3 min-h-[38px] rounded-lg bg-rose-200 px-4 text-xs font-semibold text-rose-950 disabled:opacity-50"
+                  >
+                    {submitting ? 'Salvando...' : 'Tentar salvar resposta novamente'}
+                  </button>
                 )}
               </div>
             )}
