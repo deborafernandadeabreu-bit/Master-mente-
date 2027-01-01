@@ -5,7 +5,11 @@ import {
   Gamepad2,
   GraduationCap,
   Library,
+  Pause,
+  Play,
   RefreshCw,
+  Square,
+  Volume2,
   Scale,
   Send,
   Sparkles,
@@ -84,6 +88,94 @@ export default function SmartLibraryAndTutor({
     materials[0]?.id ?? null,
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const speechChunksRef = useRef<string[]>([]);
+  const speechIndexRef = useRef(0);
+  const [isReading, setIsReading] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [speechRate, setSpeechRate] = useState(1);
+
+  const stopReading = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    speechChunksRef.current = [];
+    speechIndexRef.current = 0;
+    setIsReading(false);
+    setIsPaused(false);
+  };
+
+  const speakNextChunk = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const chunk = speechChunksRef.current[speechIndexRef.current];
+    if (!chunk) {
+      setIsReading(false);
+      setIsPaused(false);
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(chunk);
+    utterance.lang = 'pt-BR';
+    utterance.rate = speechRate;
+    const voices = window.speechSynthesis.getVoices();
+    const portugueseVoice = voices.find((voice) => voice.lang.toLowerCase().startsWith('pt-br'))
+      ?? voices.find((voice) => voice.lang.toLowerCase().startsWith('pt'));
+    if (portugueseVoice) utterance.voice = portugueseVoice;
+    utterance.onend = () => {
+      speechIndexRef.current += 1;
+      speakNextChunk();
+    };
+    utterance.onerror = () => {
+      setIsReading(false);
+      setIsPaused(false);
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const startReading = (material: MaterialItem) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      onNotify('A leitura em voz não está disponível neste navegador.', 'error');
+      return;
+    }
+    const source = material.sourceText?.trim()
+      || [
+        material.extractedSummary,
+        ...material.extractedTopics,
+        ...material.extractedConcepts.map((concept) => `${concept.term}. ${concept.definition}. ${concept.reference}`),
+        ...material.extractedQuestions.map((question) => question.question),
+      ].filter(Boolean).join('\n\n');
+    if (!source.trim()) {
+      onNotify('Este material não possui texto extraído para leitura.', 'error');
+      return;
+    }
+    stopReading();
+    const sentences = source.replace(/\s+/g, ' ').match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [source];
+    const chunks: string[] = [];
+    let current = '';
+    for (const sentence of sentences) {
+      const next = current ? `${current} ${sentence.trim()}` : sentence.trim();
+      if (next.length > 900 && current) {
+        chunks.push(current);
+        current = sentence.trim();
+      } else {
+        current = next;
+      }
+    }
+    if (current) chunks.push(current);
+    speechChunksRef.current = chunks;
+    speechIndexRef.current = 0;
+    setIsReading(true);
+    setIsPaused(false);
+    speakNextChunk();
+  };
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }, []);
+
+  useEffect(() => {
+    stopReading();
+  }, [activeMaterialId]);
 
   // Tutor state
   const [tutorMode, setTutorMode] = useState<TutorMode>('professor');
@@ -654,6 +746,67 @@ export default function SmartLibraryAndTutor({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!isReading ? (
+                      <button
+                        type="button"
+                        onClick={() => startReading(activeMaterial)}
+                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-[#22d3ee]/45 bg-[#22d3ee]/10 px-3 text-xs font-semibold text-[#67e8f9] hover:bg-[#22d3ee]/20 whitespace-nowrap"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                        <span>Ouvir material</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isPaused) {
+                              window.speechSynthesis.resume();
+                              setIsPaused(false);
+                            } else {
+                              window.speechSynthesis.pause();
+                              setIsPaused(true);
+                            }
+                          }}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-[#22d3ee]/45 bg-[#22d3ee]/10 px-3 text-xs font-semibold text-[#67e8f9] whitespace-nowrap"
+                        >
+                          {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                          <span>{isPaused ? 'Continuar' : 'Pausar'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopReading}
+                          className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 text-xs font-semibold text-rose-200 whitespace-nowrap"
+                        >
+                          <Square className="h-3 w-3" />
+                          <span>Parar</span>
+                        </button>
+                      </>
+                    )}
+                    <label className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-[#070d1c] px-2.5 text-[11px] text-slate-300">
+                      Velocidade
+                      <select
+                        aria-label="Velocidade da leitura"
+                        value={speechRate}
+                        onChange={(event) => {
+                          const nextRate = Number(event.target.value);
+                          setSpeechRate(nextRate);
+                          if (isReading && !isPaused) {
+                            window.speechSynthesis.cancel();
+                            const remaining = speechChunksRef.current.slice(speechIndexRef.current);
+                            speechChunksRef.current = remaining;
+                            speechIndexRef.current = 0;
+                            setTimeout(() => speakNextChunk(), 0);
+                          }
+                        }}
+                        className="bg-transparent text-[#67e8f9] outline-none"
+                      >
+                        <option value={0.8}>0,8×</option>
+                        <option value={1}>1×</option>
+                        <option value={1.2}>1,2×</option>
+                        <option value={1.5}>1,5×</option>
+                      </select>
+                    </label>
                     <button
                       type="button"
                       disabled={generatingGamesId === activeMaterial.id}
